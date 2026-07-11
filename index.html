@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Campus Asset Scanner</title>
+<meta name="description" content="Scan and log IT assets by campus, building, and room.">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Asset Scanner">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --accent: #2563eb; }
+
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes pulseRing { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); } 50% { box-shadow: 0 0 0 3px rgba(255,255,255,0.25); } }
+
+  * { -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: oklch(0.955 0.003 90);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    overscroll-behavior: none;
+  }
+  input, select, textarea, button { font-family: inherit; }
+  button { cursor: pointer; -webkit-appearance: none; appearance: none; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  ::placeholder { color: oklch(0.6 0.005 90); }
+
+  #app {
+    min-height: 100dvh; width: 100%; display: flex; flex-direction: column;
+    background: #ffffff; color: oklch(0.2 0.005 90); position: relative; overflow: hidden;
+  }
+
+  /* ---------- Setup screen ---------- */
+  #screen-setup {
+    display: flex; flex-direction: column; min-height: 100dvh;
+    padding: calc(28px + env(safe-area-inset-top, 0px)) 22px 22px; box-sizing: border-box;
+  }
+  #screen-setup .setup-body { flex: 1; }
+  .setup-icon {
+    width: 52px; height: 52px; border-radius: 14px; background: var(--accent);
+    display: flex; align-items: center; justify-content: center; margin-bottom: 18px;
+  }
+  .setup-title { font: 700 24px/1.2 -apple-system, sans-serif; color: oklch(0.18 0.005 90); margin-bottom: 6px; }
+  .setup-desc { font: 400 14.5px/1.45 -apple-system, sans-serif; color: oklch(0.5 0.01 90); margin-bottom: 26px; }
+  .field-group { display: flex; flex-direction: column; gap: 16px; }
+  .field-label {
+    display: block; font: 600 12px/1 -apple-system, sans-serif; color: oklch(0.4 0.01 90);
+    margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .field-input, .field-select, .field-textarea {
+    width: 100%; box-sizing: border-box; padding: 13px 14px; border-radius: 12px;
+    border: 1.5px solid oklch(0.9 0.004 90); background: oklch(0.98 0.002 90);
+    font: 500 15px -apple-system, sans-serif; color: oklch(0.18 0.005 90); outline: none;
+  }
+  .field-textarea { font: 400 14px -apple-system, sans-serif; resize: none; padding: 12px 14px; }
+  .field-select { padding: 12px 14px; }
+  .btn-primary-block {
+    width: 100%; padding: 16px; border-radius: 14px; border: none; background: var(--accent);
+    color: white; font: 600 16px -apple-system, sans-serif; box-shadow: 0 8px 20px -8px var(--accent);
+  }
+
+  /* ---------- Main screen ---------- */
+  #screen-main { display: none; flex-direction: column; min-height: 100dvh; }
+  #screen-main.active { display: flex; }
+  .main-header {
+    display: flex; align-items: center; gap: 10px;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 14px;
+    border-bottom: 1px solid oklch(0.92 0.004 90); flex: none;
+  }
+  .main-header .loc-info { flex: 1; min-width: 0; }
+  .main-header .loc-label {
+    font: 600 14.5px/1.3 -apple-system, sans-serif; color: oklch(0.18 0.005 90);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .main-header .loc-count { font: 400 12px/1.3 -apple-system, sans-serif; color: oklch(0.55 0.01 90); }
+  .btn-change {
+    flex: none; padding: 8px 12px; border-radius: 10px; border: 1px solid oklch(0.88 0.004 90);
+    background: oklch(0.98 0.002 90); font: 600 12.5px -apple-system, sans-serif; color: var(--accent);
+  }
+
+  .tab-content { flex: 1; min-height: 0; position: relative; }
+
+  /* ---------- Scan tab ---------- */
+  #tab-scan { position: absolute; inset: 0; background: #0a0a0a; overflow: hidden; display: none; }
+  #tab-scan.active { display: block; }
+  #tab-scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #tab-scan canvas { display: none; }
+  .scan-overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: space-between; padding: 20px 22px calc(22px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.5), rgba(0,0,0,0) 22%, rgba(0,0,0,0) 68%, rgba(0,0,0,0.55));
+  }
+  .scan-instructions {
+    font: 500 13.5px -apple-system, sans-serif; color: white; text-align: center;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  }
+  .scan-frame { position: relative; width: 220px; height: 220px; border-radius: 14px; animation: pulseRing 1.8s ease-in-out infinite; }
+  .scan-frame .corner { position: absolute; width: 30px; height: 30px; }
+  .scan-frame .tl { top: 0; left: 0; border-top: 4px solid var(--accent); border-left: 4px solid var(--accent); border-radius: 8px 0 0 0; }
+  .scan-frame .tr { top: 0; right: 0; border-top: 4px solid var(--accent); border-right: 4px solid var(--accent); border-radius: 0 8px 0 0; }
+  .scan-frame .bl { bottom: 0; left: 0; border-bottom: 4px solid var(--accent); border-left: 4px solid var(--accent); border-radius: 0 0 0 8px; }
+  .scan-frame .br { bottom: 0; right: 0; border-bottom: 4px solid var(--accent); border-right: 4px solid var(--accent); border-radius: 0 0 8px 0; }
+  .btn-manual-pill {
+    padding: 11px 18px; border-radius: 999px; border: 1.5px solid rgba(255,255,255,0.5);
+    background: rgba(0,0,0,0.35); color: white; font: 600 13px -apple-system, sans-serif;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  .camera-blocked {
+    position: absolute; inset: 0; background: rgba(10,10,10,0.92); display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center;
+  }
+  .camera-blocked.active { display: flex; }
+  .camera-blocked .msg { font: 600 14.5px -apple-system, sans-serif; color: white; }
+  .btn-manual-solid { padding: 12px 20px; border-radius: 12px; border: none; background: var(--accent); color: white; font: 600 14px -apple-system, sans-serif; }
+
+  /* ---------- Log tab ---------- */
+  #tab-log { position: absolute; inset: 0; display: none; flex-direction: column; }
+  #tab-log.active { display: flex; }
+  .log-header { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; }
+  .log-header .title { flex: 1; font: 700 18px -apple-system, sans-serif; color: oklch(0.18 0.005 90); }
+  .btn-export {
+    display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; border: none;
+    background: var(--accent); color: white; font: 600 12.5px -apple-system, sans-serif;
+  }
+  .log-list { flex: 1; overflow-y: auto; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .log-item {
+    border: 1px solid oklch(0.91 0.004 90); border-radius: 14px; padding: 12px 13px;
+    display: flex; gap: 11px; align-items: flex-start; animation: fadeUp 0.3s ease;
+  }
+  .log-item .thumb-photo {
+    flex: none; width: 42px; height: 42px; border-radius: 10px;
+    background-image: repeating-linear-gradient(135deg, oklch(0.88 0.004 90), oklch(0.88 0.004 90) 4px, oklch(0.93 0.004 90) 4px, oklch(0.93 0.004 90) 8px);
+  }
+  .log-item .thumb-nophoto {
+    flex: none; width: 42px; height: 42px; border-radius: 10px; background: oklch(0.96 0.003 90);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .log-item .info { flex: 1; min-width: 0; }
+  .log-item .info .row1 { display: flex; align-items: baseline; gap: 8px; }
+  .log-item .info .code { font: 700 14px -apple-system, sans-serif; color: oklch(0.18 0.005 90); }
+  .log-item .info .type { font: 500 11.5px -apple-system, sans-serif; color: var(--accent); }
+  .log-item .info .notes { font: 400 12px/1.4 -apple-system, sans-serif; color: oklch(0.55 0.01 90); margin-top: 2px; }
+  .log-item .info .time { font: 400 11px -apple-system, sans-serif; color: oklch(0.65 0.01 90); margin-top: 4px; }
+  .btn-remove {
+    flex: none; width: 26px; height: 26px; border-radius: 8px; border: none; background: transparent;
+    color: oklch(0.65 0.01 90); font: 400 18px -apple-system, sans-serif; line-height: 1;
+  }
+  .log-empty { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding-top: 60px; }
+  .log-empty.active { display: flex; }
+  .log-empty .t1 { font: 500 14px -apple-system, sans-serif; color: oklch(0.6 0.01 90); }
+  .log-empty .t2 { font: 400 12.5px -apple-system, sans-serif; color: oklch(0.68 0.01 90); }
+
+  /* ---------- Tab bar ---------- */
+  .tab-bar {
+    flex: none; display: flex; border-top: 1px solid oklch(0.92 0.004 90);
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .tab-btn {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 6px 0; background: transparent; border: none; color: oklch(0.6 0.01 90);
+  }
+  .tab-btn.active { color: var(--accent); }
+  .tab-btn .label { font: 600 10.5px -apple-system, sans-serif; }
+
+  /* ---------- Sheets ---------- */
+  .sheet-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: none;
+    align-items: flex-end; z-index: 10;
+  }
+  .sheet-backdrop.active { display: flex; }
+  .sheet {
+    width: 100%; background: white; border-radius: 22px 22px 0 0; padding: 10px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box; display: flex; flex-direction: column; gap: 14px;
+    animation: sheetUp 0.28s cubic-bezier(.32,.72,0,1); overflow-y: auto;
+  }
+  #sheet-capture .sheet { max-height: 84%; }
+  .sheet-handle { width: 36px; height: 4px; border-radius: 2px; background: oklch(0.88 0.004 90); margin: 6px auto 2px; }
+  .sheet-title { font: 700 17px -apple-system, sans-serif; color: oklch(0.18 0.005 90); }
+
+  .code-detected-row { display: flex; align-items: center; gap: 10px; }
+  .code-detected-icon {
+    flex: none; width: 40px; height: 40px; border-radius: 10px; background: oklch(0.95 0.002 90);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .code-detected-label { font: 400 11.5px -apple-system, sans-serif; color: oklch(0.55 0.01 90); }
+  .code-detected-value { font: 700 17px -apple-system, sans-serif; color: oklch(0.18 0.005 90); }
+
+  .btn-photo-toggle {
+    display: flex; align-items: center; gap: 10px; padding: 11px 13px; border-radius: 12px;
+    border: 1.5px dashed oklch(0.82 0.004 90); background: oklch(0.98 0.002 90);
+  }
+  .btn-photo-toggle.on { border-color: var(--accent); background: oklch(0.97 0.01 250); }
+  .btn-photo-toggle .swatch {
+    flex: none; width: 34px; height: 34px; border-radius: 8px;
+    background-image: repeating-linear-gradient(135deg, oklch(0.85 0.004 90), oklch(0.85 0.004 90) 4px, oklch(0.9 0.004 90) 4px, oklch(0.9 0.004 90) 8px);
+  }
+  .btn-photo-toggle .label { font: 600 13.5px -apple-system, sans-serif; color: var(--accent); }
+
+  .sheet-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .btn-cancel {
+    flex: none; padding: 14px 18px; border-radius: 12px; border: 1.5px solid oklch(0.88 0.004 90);
+    background: white; font: 600 14.5px -apple-system, sans-serif; color: oklch(0.4 0.01 90);
+  }
+  .btn-save-next {
+    flex: 1; padding: 14px; border-radius: 12px; background: oklch(0.97 0.003 90);
+    font: 600 14.5px -apple-system, sans-serif; color: var(--accent); border: 1.5px solid var(--accent);
+  }
+  .btn-save-done {
+    flex: none; padding: 14px 18px; border-radius: 12px; border: none; background: var(--accent);
+    font: 600 14.5px -apple-system, sans-serif; color: white;
+  }
+  .btn-continue {
+    flex: 1; padding: 14px; border-radius: 12px; border: none; background: var(--accent);
+    font: 600 14.5px -apple-system, sans-serif; color: white;
+  }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed; bottom: calc(100px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
+    background: oklch(0.2 0.005 90); color: white; padding: 10px 18px; border-radius: 999px;
+    font: 600 13px -apple-system, sans-serif; animation: toastIn 0.25s ease; z-index: 20;
+    white-space: nowrap; display: none;
+  }
+  #toast.active { display: block; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- SETUP SCREEN -->
+  <div id="screen-setup">
+    <div class="setup-body">
+      <div class="setup-icon">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5" stroke="white" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" stroke="white" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="white" stroke-width="2"/><path d="M15 15h2.5M15 15v2.5M15 15v6M21 15v6M15 21h6" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>
+      </div>
+      <div class="setup-title">New scan session</div>
+      <div class="setup-desc">Set the location before scanning. Every item you capture will be tagged with this campus, building, and room.</div>
+
+      <div class="field-group">
+        <div>
+          <label class="field-label" for="input-campus">Campus</label>
+          <input class="field-input" list="campus-list" id="input-campus" placeholder="e.g. North Campus" autocomplete="off" />
+          <datalist id="campus-list">
+            <option value="North Campus"></option>
+            <option value="South Campus"></option>
+            <option value="West Campus"></option>
+            <option value="Downtown Campus"></option>
+          </datalist>
+        </div>
+        <div>
+          <label class="field-label" for="input-building">Building</label>
+          <input class="field-input" list="building-list" id="input-building" placeholder="e.g. Engineering Hall" autocomplete="off" />
+          <datalist id="building-list">
+            <option value="Library"></option>
+            <option value="Engineering Hall"></option>
+            <option value="Science Center"></option>
+            <option value="Admin Building"></option>
+            <option value="Residence Hall A"></option>
+          </datalist>
+        </div>
+        <div>
+          <label class="field-label" for="input-room">Room number</label>
+          <input class="field-input" id="input-room" placeholder="e.g. 204" autocomplete="off" />
+        </div>
+      </div>
+    </div>
+
+    <button class="btn-primary-block" id="btn-start" disabled>Start scanning</button>
+  </div>
+
+  <!-- MAIN SCREEN -->
+  <div id="screen-main">
+    <div class="main-header">
+      <div class="loc-info">
+        <div class="loc-label" id="header-loc-label"></div>
+        <div class="loc-count"><span id="header-item-count">0</span> items logged</div>
+      </div>
+      <button class="btn-change" id="btn-change">Change</button>
+    </div>
+
+    <div class="tab-content">
+      <!-- SCAN TAB -->
+      <div id="tab-scan">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="canvas"></canvas>
+
+        <div class="scan-overlay">
+          <div class="scan-instructions" id="scan-instructions">Point camera at a barcode or QR code</div>
+
+          <div class="scan-frame">
+            <div class="corner tl"></div>
+            <div class="corner tr"></div>
+            <div class="corner bl"></div>
+            <div class="corner br"></div>
+          </div>
+
+          <button class="btn-manual-pill" id="btn-open-manual-1">Enter code manually</button>
+        </div>
+
+        <div class="camera-blocked" id="camera-blocked">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none"><rect x="3" y="7" width="18" height="13" rx="2.5" stroke="white" stroke-width="2"/><circle cx="12" cy="13.5" r="3.4" stroke="white" stroke-width="2"/><path d="M4 4l16 16" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>
+          <div class="msg" id="camera-blocked-msg"></div>
+          <button class="btn-manual-solid" id="btn-open-manual-2">Enter code manually</button>
+        </div>
+      </div>
+
+      <!-- LOG TAB -->
+      <div id="tab-log">
+        <div class="log-header">
+          <div class="title">Scan log</div>
+          <button class="btn-export" id="btn-export" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3a1 1 0 001 1h14a1 1 0 001-1v-3" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Export CSV
+          </button>
+        </div>
+
+        <div class="log-list" id="log-list"></div>
+        <div class="log-empty" id="log-empty">
+          <div class="t1">No items scanned yet</div>
+          <div class="t2">Switch to Scan to add your first item</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-bar">
+      <button class="tab-btn" id="btn-tab-scan">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="7" width="18" height="13" rx="2.5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13.5" r="3.4" stroke="currentColor" stroke-width="2"/><path d="M8 7l1.2-2.2h5.6L16 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <div class="label">Scan</div>
+      </button>
+      <button class="tab-btn" id="btn-tab-log">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M5 6h14M5 12h14M5 18h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <div class="label">Log (<span id="tab-log-count">0</span>)</div>
+      </button>
+    </div>
+  </div>
+
+  <!-- CAPTURE SHEET -->
+  <div class="sheet-backdrop" id="sheet-capture">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+
+      <div class="code-detected-row">
+        <div class="code-detected-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="4" height="12" fill="oklch(0.25 0.005 90)"/><rect x="9" y="6" width="2" height="12" fill="oklch(0.25 0.005 90)"/><rect x="13" y="6" width="4" height="12" fill="oklch(0.25 0.005 90)"/><rect x="19" y="6" width="2" height="12" fill="oklch(0.25 0.005 90)"/></svg>
+        </div>
+        <div>
+          <div class="code-detected-label">Code detected</div>
+          <div class="code-detected-value" id="draft-code"></div>
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="select-asset-type">Asset type</label>
+        <select class="field-select" id="select-asset-type">
+          <option value="">Select type…</option>
+          <option>Laptop</option>
+          <option>Desktop</option>
+          <option>Monitor</option>
+          <option>Projector</option>
+          <option>Printer</option>
+          <option>Networking Gear</option>
+          <option>Furniture</option>
+          <option>Other</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="field-label" for="textarea-notes">Notes / condition</label>
+        <textarea class="field-textarea" id="textarea-notes" rows="2" placeholder="e.g. Good condition, minor scratch on lid"></textarea>
+      </div>
+
+      <button class="btn-photo-toggle" id="btn-photo-toggle">
+        <span id="photo-toggle-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="7" width="18" height="13" rx="2.5" stroke="#2563eb" stroke-width="2"/><circle cx="12" cy="13.5" r="3.4" stroke="#2563eb" stroke-width="2"/></svg>
+        </span>
+        <div class="label" id="photo-toggle-label">Add photo</div>
+      </button>
+
+      <div class="sheet-actions">
+        <button class="btn-cancel" id="btn-cancel-draft">Cancel</button>
+        <button class="btn-save-next" id="btn-save-next" disabled>Save &amp; scan next</button>
+        <button class="btn-save-done" id="btn-save-done" disabled>Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MANUAL ENTRY SHEET -->
+  <div class="sheet-backdrop" id="sheet-manual">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Enter code manually</div>
+      <div>
+        <label class="field-label" for="input-manual-code">Asset code</label>
+        <input class="field-input" id="input-manual-code" placeholder="e.g. AST-482913" autocomplete="off" />
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-cancel" id="btn-cancel-manual">Cancel</button>
+        <button class="btn-continue" id="btn-submit-manual" disabled>Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast"></div>
+
+</div>
+
+<script src="jsQR.vendor.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'campusAssetScannerV1';
+
+  var campusOptions = ['North Campus', 'South Campus', 'West Campus', 'Downtown Campus'];
+  var buildingOptions = ['Library', 'Engineering Hall', 'Science Center', 'Admin Building', 'Residence Hall A'];
+  var assetTypes = ['Laptop', 'Desktop', 'Monitor', 'Projector', 'Printer', 'Networking Gear', 'Furniture', 'Other'];
+
+  var el = {};
+  ['screen-setup', 'screen-main', 'input-campus', 'input-building', 'input-room', 'btn-start',
+   'header-loc-label', 'header-item-count', 'btn-change',
+   'tab-scan', 'tab-log', 'video', 'canvas', 'scan-instructions', 'camera-blocked', 'camera-blocked-msg',
+   'btn-open-manual-1', 'btn-open-manual-2',
+   'btn-export', 'log-list', 'log-empty', 'tab-log-count',
+   'btn-tab-scan', 'btn-tab-log',
+   'sheet-capture', 'draft-code', 'select-asset-type', 'textarea-notes',
+   'btn-photo-toggle', 'photo-toggle-icon', 'photo-toggle-label',
+   'btn-cancel-draft', 'btn-save-next', 'btn-save-done',
+   'sheet-manual', 'input-manual-code', 'btn-cancel-manual', 'btn-submit-manual',
+   'toast'
+  ].forEach(function (id) { el[id.replace(/-([a-z0-9])/g, function (_, c) { return c.toUpperCase(); })] = document.getElementById(id); });
+
+  var state = {
+    screen: 'setup',
+    tab: 'scan',
+    campus: '', building: '', room: '',
+    items: [],
+    draftOpen: false, draft: null,
+    manualOpen: false, manualCode: '',
+    nextId: 1,
+    toast: null,
+    cameraStatus: 'idle', // idle | starting | active | denied | unsupported
+  };
+
+  var toastTimer = null;
+  var stream = null;
+  var rafId = null;
+  var cameraActive = false;
+  var detecting = false;
+  var barcodeDetector = null;
+
+  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    try {
+      barcodeDetector = new window.BarcodeDetector({
+        formats: ['qr_code', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_39', 'itf', 'pdf417', 'data_matrix'],
+      });
+    } catch (e) { barcodeDetector = null; }
+  }
+
+  function canStart() {
+    return !!(state.campus.trim() && state.building.trim() && state.room.trim());
+  }
+
+  function formatTime(d) { return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+  function formatDate(d) { return d.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        campus: state.campus, building: state.building, room: state.room,
+        screen: state.screen, nextId: state.nextId,
+        items: state.items.map(function (i) { return Object.assign({}, i, { timestamp: i.timestamp.toISOString() }); }),
+      }));
+    } catch (e) {}
+  }
+
+  function loadPersisted() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      var saved = JSON.parse(raw);
+      state.campus = saved.campus || '';
+      state.building = saved.building || '';
+      state.room = saved.room || '';
+      state.screen = saved.screen === 'main' ? 'main' : 'setup';
+      state.items = (saved.items || []).map(function (i) { return Object.assign({}, i, { timestamp: new Date(i.timestamp) }); });
+      state.nextId = saved.nextId || (state.items.length + 1);
+    } catch (e) {}
+  }
+
+  // ---------- Camera ----------
+  function syncCamera() {
+    var shouldRun = state.screen === 'main' && state.tab === 'scan' && !state.draftOpen && !state.manualOpen;
+    if (shouldRun && !cameraActive) startCamera();
+    if (!shouldRun && cameraActive) stopCamera();
+  }
+
+  function startCamera() {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      state.cameraStatus = 'unsupported';
+      renderCameraStatus();
+      return;
+    }
+    state.cameraStatus = 'starting';
+    renderCameraStatus();
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(function (s) {
+        stream = s;
+        el.video.srcObject = s;
+        cameraActive = true;
+        state.cameraStatus = 'active';
+        renderCameraStatus();
+        rafId = requestAnimationFrame(tick);
+      })
+      .catch(function () {
+        state.cameraStatus = 'denied';
+        renderCameraStatus();
+      });
+  }
+
+  function stopCamera() {
+    cameraActive = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+  }
+
+  function tick() {
+    if (!cameraActive) return;
+    var video = el.video, canvas = el.canvas;
+    if (video && canvas && video.readyState >= 2 && video.videoWidth) {
+      var scale = Math.min(1, 480 / video.videoWidth);
+      var w = Math.floor(video.videoWidth * scale);
+      var h = Math.floor(video.videoHeight * scale);
+      if (w > 0 && h > 0) {
+        canvas.width = w; canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, w, h);
+        tryDetect(canvas, ctx);
+      }
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function tryDetect(canvas, ctx) {
+    if (detecting) return;
+    detecting = true;
+    (function () {
+      var p = Promise.resolve();
+      if (barcodeDetector) {
+        p = barcodeDetector.detect(canvas).then(function (results) {
+          return (results && results.length) ? results[0].rawValue : null;
+        }).catch(function () { return null; });
+      } else {
+        p = Promise.resolve(null);
+      }
+      p.then(function (code) {
+        if (!code && window.jsQR) {
+          try {
+            var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            var result = window.jsQR(imageData.data, imageData.width, imageData.height);
+            if (result) code = result.data;
+          } catch (e) {}
+        }
+        if (code) onDetected(code);
+        detecting = false;
+      });
+    })();
+  }
+
+  function onDetected(code) {
+    if (state.draftOpen || state.manualOpen) return;
+    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(80);
+    state.draftOpen = true;
+    state.draft = { code: code, type: '', notes: '', photo: false };
+    renderAll();
+  }
+
+  // ---------- Actions ----------
+  function startSession() {
+    if (!canStart()) return;
+    state.screen = 'main';
+    state.tab = 'scan';
+    persist();
+    renderAll();
+  }
+
+  function changeLocation() {
+    state.screen = 'setup';
+    el.inputCampus.value = state.campus;
+    el.inputBuilding.value = state.building;
+    el.inputRoom.value = state.room;
+    persist();
+    renderAll();
+  }
+
+  function setTab(t) {
+    state.tab = t;
+    renderAll();
+  }
+
+  function openManual() {
+    state.manualOpen = true;
+    state.manualCode = '';
+    el.inputManualCode.value = '';
+    renderAll();
+  }
+
+  function closeManual() {
+    state.manualOpen = false;
+    renderAll();
+  }
+
+  function submitManual() {
+    var code = state.manualCode.trim();
+    if (!code) return;
+    state.manualOpen = false;
+    state.draftOpen = true;
+    state.draft = { code: code, type: '', notes: '', photo: false };
+    renderAll();
+  }
+
+  function togglePhoto() {
+    state.draft.photo = !state.draft.photo;
+    renderDraftPhoto();
+  }
+
+  function saveDraft(scanNext) {
+    var draft = state.draft;
+    var item = {
+      id: state.nextId,
+      campus: state.campus, building: state.building, room: state.room,
+      code: draft.code, type: draft.type, notes: draft.notes, photo: draft.photo,
+      timestamp: new Date(),
+    };
+    state.items = [item].concat(state.items);
+    state.nextId += 1;
+    state.draftOpen = false;
+    state.draft = null;
+    state.tab = scanNext ? 'scan' : 'log';
+    state.toast = 'Item saved';
+    persist();
+    renderAll();
+
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      state.toast = null;
+      renderToast();
+    }, 1800);
+  }
+
+  function cancelDraft() {
+    state.draftOpen = false;
+    state.draft = null;
+    renderAll();
+  }
+
+  function deleteItem(id) {
+    state.items = state.items.filter(function (i) { return i.id !== id; });
+    persist();
+    renderAll();
+  }
+
+  function exportCSV() {
+    if (!state.items.length) return;
+    var rows = [['Campus', 'Building', 'Room', 'Asset Code', 'Asset Type', 'Notes', 'Photo Attached', 'Date', 'Time']];
+    state.items.forEach(function (i) {
+      rows.push([
+        i.campus, i.building, i.room, i.code, i.type,
+        (i.notes || '').replace(/\n/g, ' '),
+        i.photo ? 'Yes' : 'No',
+        formatDate(i.timestamp), formatTime(i.timestamp),
+      ]);
+    });
+    var csv = rows.map(function (r) {
+      return r.map(function (f) { return '"' + String(f).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\n');
+    var blob = new Blob([csv], { type: 'text/csv' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'asset-scan-log.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // ---------- Rendering ----------
+  function renderCameraStatus() {
+    var s = state.cameraStatus;
+    el.scanInstructions.textContent = s === 'starting' ? 'Starting camera…'
+      : s === 'denied' ? 'Camera access denied'
+      : s === 'unsupported' ? 'Camera not supported'
+      : 'Point camera at a barcode or QR code';
+    var blocked = s === 'denied' || s === 'unsupported';
+    el.cameraBlocked.classList.toggle('active', blocked);
+    el.cameraBlockedMsg.textContent = s === 'denied'
+      ? 'Camera access was denied. Allow camera access in your browser settings, or enter the code manually.'
+      : 'Camera not supported in this browser. Enter the code manually.';
+  }
+
+  function renderToast() {
+    el.toast.textContent = state.toast || '';
+    el.toast.classList.toggle('active', !!state.toast);
+  }
+
+  function renderDraftPhoto() {
+    var on = !!(state.draft && state.draft.photo);
+    el.btnPhotoToggle.classList.toggle('on', on);
+    el.photoToggleLabel.textContent = on ? 'Photo attached' : 'Add photo';
+    el.photoToggleIcon.innerHTML = on
+      ? '<span class="swatch"></span>'
+      : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="7" width="18" height="13" rx="2.5" stroke="#2563eb" stroke-width="2"/><circle cx="12" cy="13.5" r="3.4" stroke="#2563eb" stroke-width="2"/></svg>';
+    var canSave = !!(state.draft && state.draft.type);
+    el.btnSaveNext.disabled = !canSave;
+    el.btnSaveDone.disabled = !canSave;
+  }
+
+  function itemRowHTML(item) {
+    var thumb = item.photo
+      ? '<div class="thumb-photo"></div>'
+      : '<div class="thumb-nophoto"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="7" width="18" height="13" rx="2" stroke="oklch(0.6 0.01 90)" stroke-width="1.8"/><circle cx="12" cy="13.5" r="3.2" stroke="oklch(0.6 0.01 90)" stroke-width="1.8"/><path d="M8 7l1.2-2.2h5.6L16 7" stroke="oklch(0.6 0.01 90)" stroke-width="1.8" stroke-linecap="round"/></svg></div>';
+    var notesPreview = item.notes ? item.notes : 'No notes added';
+    var timeLabel = formatDate(item.timestamp) + ' · ' + formatTime(item.timestamp);
+    return (
+      '<div class="log-item" data-id="' + item.id + '">' +
+        thumb +
+        '<div class="info">' +
+          '<div class="row1"><div class="code"></div><div class="type"></div></div>' +
+          '<div class="notes"></div>' +
+          '<div class="time"></div>' +
+        '</div>' +
+        '<button class="btn-remove" data-remove="' + item.id + '">×</button>' +
+      '</div>'
+    ).replace('<div class="code"></div>', '<div class="code">' + escapeHTML(item.code) + '</div>')
+     .replace('<div class="type"></div>', '<div class="type">' + escapeHTML(item.type) + '</div>')
+     .replace('<div class="notes"></div>', '<div class="notes">' + escapeHTML(notesPreview) + '</div>')
+     .replace('<div class="time"></div>', '<div class="time">' + escapeHTML(timeLabel) + '</div>');
+  }
+
+  function escapeHTML(str) {
+    return String(str).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function renderAll() {
+    el.screenSetup.style.display = state.screen === 'setup' ? 'flex' : 'none';
+    el.screenMain.classList.toggle('active', state.screen === 'main');
+
+    el.btnStart.disabled = !canStart();
+
+    if (state.campus && state.building && state.room) {
+      el.headerLocLabel.textContent = state.campus + ' · ' + state.building + ' · Rm ' + state.room;
+    } else {
+      el.headerLocLabel.textContent = '';
+    }
+    el.headerItemCount.textContent = state.items.length;
+    el.tabLogCount.textContent = state.items.length;
+
+    el.tabScan.classList.toggle('active', state.tab === 'scan');
+    el.tabLog.classList.toggle('active', state.tab === 'log');
+    el.btnTabScan.classList.toggle('active', state.tab === 'scan');
+    el.btnTabLog.classList.toggle('active', state.tab === 'log');
+
+    if (state.items.length) {
+      el.logList.innerHTML = state.items.map(itemRowHTML).join('');
+      el.logEmpty.classList.remove('active');
+    } else {
+      el.logList.innerHTML = '';
+      el.logEmpty.classList.add('active');
+    }
+    el.btnExport.disabled = state.items.length === 0;
+
+    el.sheetCapture.classList.toggle('active', state.draftOpen);
+    if (state.draft) {
+      el.draftCode.textContent = state.draft.code;
+      el.selectAssetType.value = state.draft.type;
+      el.textareaNotes.value = state.draft.notes;
+      renderDraftPhoto();
+    }
+
+    el.sheetManual.classList.toggle('active', state.manualOpen);
+    el.btnSubmitManual.disabled = !state.manualCode.trim();
+
+    renderCameraStatus();
+    renderToast();
+    syncCamera();
+  }
+
+  // ---------- Event wiring ----------
+  el.inputCampus.addEventListener('input', function (e) { state.campus = e.target.value; el.btnStart.disabled = !canStart(); });
+  el.inputBuilding.addEventListener('input', function (e) { state.building = e.target.value; el.btnStart.disabled = !canStart(); });
+  el.inputRoom.addEventListener('input', function (e) { state.room = e.target.value; el.btnStart.disabled = !canStart(); });
+  el.btnStart.addEventListener('click', startSession);
+  el.btnChange.addEventListener('click', changeLocation);
+
+  el.btnTabScan.addEventListener('click', function () { setTab('scan'); });
+  el.btnTabLog.addEventListener('click', function () { setTab('log'); });
+
+  el.btnOpenManual1.addEventListener('click', openManual);
+  el.btnOpenManual2.addEventListener('click', openManual);
+  el.btnCancelManual.addEventListener('click', closeManual);
+  el.inputManualCode.addEventListener('input', function (e) {
+    state.manualCode = e.target.value;
+    el.btnSubmitManual.disabled = !state.manualCode.trim();
+  });
+  el.btnSubmitManual.addEventListener('click', submitManual);
+
+  el.selectAssetType.addEventListener('change', function (e) {
+    state.draft.type = e.target.value;
+    renderDraftPhoto();
+  });
+  el.textareaNotes.addEventListener('input', function (e) { state.draft.notes = e.target.value; });
+  el.btnPhotoToggle.addEventListener('click', togglePhoto);
+  el.btnCancelDraft.addEventListener('click', cancelDraft);
+  el.btnSaveNext.addEventListener('click', function () { saveDraft(true); });
+  el.btnSaveDone.addEventListener('click', function () { saveDraft(false); });
+
+  el.btnExport.addEventListener('click', exportCSV);
+  el.logList.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-remove]');
+    if (btn) deleteItem(Number(btn.getAttribute('data-remove')));
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stopCamera(); else syncCamera();
+  });
+
+  // ---------- Init ----------
+  loadPersisted();
+  el.inputCampus.value = state.campus;
+  el.inputBuilding.value = state.building;
+  el.inputRoom.value = state.room;
+  renderAll();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
