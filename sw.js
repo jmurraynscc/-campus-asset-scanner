@@ -1,9 +1,9 @@
-const CACHE_NAME = 'campus-asset-scanner-v1';
+const CACHE_NAME = 'campus-asset-scanner-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './jsQR.vendor.js',
+  './zxing.vendor.js',
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
